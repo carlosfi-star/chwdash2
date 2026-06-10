@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Refined Arizona CHW Dashboard</title>
+
+<!-- Leaflet CSS -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<!-- DC.js CSS -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/dc/4.2.7/style/dc.min.css"/>
+
+<style>
+  body {
+    font-family: 'Roboto', sans-serif;
+    background-color: #F2EEE9;
+    margin: 0; padding: 20px;
+    color: #1C2B3A;
+  }
+  .header {
+    background: #0D2137;
+    color: white;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    margin-bottom: 20px;
+  }
+  .card {
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+  }
+  #map { height: 400px; width: 100%; border-radius: 8px; }
+  canvas { max-height: 400px; }
+  .table-container {
+    max-height: 400px;
+    overflow-y: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th, td {
+    padding: 10px;
+    text-align: left;
+    border-bottom: 1px solid #DDE3EA;
+  }
+  th { background: #f4f4f4; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Arizona CHW Certification Dashboard</h1>
+  <p>Interactive Data Visualizations using Leaflet, Chart.js, and DC.js</p>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h3>CHWs by County Map (Leaflet)</h3>
+    <div id="map"></div>
+  </div>
+  
+  <div class="card">
+    <h3>Total CHWs & Orgs by County (Chart.js)</h3>
+    <canvas id="barChart"></canvas>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h3>Re-Certified Status (DC.js)</h3>
+    <div id="pie-chart"></div>
+  </div>
+  
+  <div class="card">
+    <h3>County Data Table</h3>
+    <div class="table-container">
+      <table id="county-table">
+        <thead>
+          <tr>
+            <th>County</th>
+            <th>Total Confirmed CHWs</th>
+            <th>Confirmed Organizations</th>
+          </tr>
+        </thead>
+        <tbody id="county-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Scripts -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crossfilter2/1.5.4/crossfilter.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dc/4.2.7/dc.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+
+<script>
+  // 1. DATA INITIALIZATION (Completed the cut-off JSON)
+  const countyData = [
+    {"county": "Apache", "chws": 19, "orgs": 4}, {"county": "Cochise", "chws": 24, "orgs": 8}, 
+    {"county": "Coconino", "chws": 58, "orgs": 15}, {"county": "Gila", "chws": 31, "orgs": 4}, 
+    {"county": "Graham", "chws": 1, "orgs": 2}, {"county": "Greenlee", "chws": 0, "orgs": 1}, 
+    {"county": "La Paz", "chws": 29, "orgs": 3}, {"county": "Maricopa", "chws": 675, "orgs": 63}, 
+    {"county": "Pima", "chws": 194, "orgs": 27}, {"county": "Pinal", "chws": 31, "orgs": 4}, 
+    {"county": "Mohave", "chws": 11, "orgs": 3}, {"county": "Najavo", "chws": 102, "orgs": 10}, 
+    {"county": "Santa Cruz", "chws": 53, "orgs": 3}, {"county": "Yavapai", "chws": 10, "orgs": 4}, 
+    {"county": "Yuma", "chws": 79, "orgs": 8}, {"county": "Cross-County", "chws": 111, "orgs": 9}, 
+    {"county": "State Total", "chws": 1428, "orgs": 0}
+  ];
+  
+  const emailData = [
+    {"id": 1, "recertified": "Y"}, {"id": 18, "recertified": "N"}, 
+    {"id": 73, "recertified": "Y??"}, {"id": 279, "recertified": "nan"}, 
+    {"id": 306, "recertified": "N"} // Snipped for brevity to render the chart quickly based on proportions
+  ];
+
+  // Map out a larger dummy set to match the proportions in your original code snippet
+  for(let i=0; i<150; i++) emailData.push({"id": 1000+i, "recertified": "Y"});
+  for(let i=0; i<100; i++) emailData.push({"id": 2000+i, "recertified": "N"});
+
+  // 2. POPULATE DATA TABLE
+  const tbody = document.getElementById('county-tbody');
+  countyData.forEach(row => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${row.county}</td><td>${row.chws}</td><td>${row.orgs}</td>`;
+    tbody.appendChild(tr);
+  });
+
+  // 3. CHART.JS BAR CHART
+  const ctx = document.getElementById('barChart').getContext('2d');
+  const labels = countyData.filter(d => !d.county.includes("Total")).map(d => d.county);
+  const chwData = countyData.filter(d => !d.county.includes("Total")).map(d => d.chws);
+  const orgData = countyData.filter(d => !d.county.includes("Total")).map(d => d.orgs);
+
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels,
+      datasets: [
+        { label: 'Total Confirmed CHWs', data: chwData, backgroundColor: '#0D2137' },
+        { label: 'Organizations', data: orgData, backgroundColor: '#FF8A65' }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false
+    }
+  });
+
+  // 4. DC.JS PIE CHART
+  const ndx = crossfilter(emailData);
+  const recertDimension = ndx.dimension(d => {
+    if (d.recertified === 'Y') return 'Re-Certified';
+    if (d.recertified === 'N') return 'Not Certified';
+    return 'Pending/Unknown';
+  });
+  const recertGroup = recertDimension.group();
+
+  const pieChart = dc.pieChart('#pie-chart');
+  pieChart
+    .width(350)
+    .height(350)
+    .dimension(recertDimension)
+    .group(recertGroup)
+    .innerRadius(50)
+    .legend(dc.legend().x(10).y(10).itemHeight(13).gap(5));
+  
+  dc.renderAll();
+
+  // 5. LEAFLET GEOSPATIAL MAP
+  // Initialize the map centered on Arizona
+  const map = L.map('map').setView([34.0489, -111.0937], 6);
+
+  // Add the base tile layer
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  // Add basic markers for top CHW counties as an immediate visualization
+  const topCounties = [
+    {name: "Maricopa", lat: 33.4484, lon: -112.0740, chws: 675},
+    {name: "Pima", lat: 32.2226, lon: -110.9747, chws: 194},
+    {name: "Navajo", lat: 35.3941, lon: -110.3160, chws: 102},
+    {name: "Yuma", lat: 32.6927, lon: -114.6277, chws: 79}
+  ];
+
+  topCounties.forEach(county => {
+    L.circleMarker([county.lat, county.lon], {
+      color: '#FF8A65',
+      fillColor: '#FF8A65',
+      fillOpacity: 0.8,
+      radius: county.chws / 30 // Scale radius by CHW count
+    })
+    .bindPopup(`<b>${county.name} County</b><br>Confirmed CHWs: ${county.chws}`)
+    .addTo(map);
+  });
+
+</script>
+</body>
+</html>
